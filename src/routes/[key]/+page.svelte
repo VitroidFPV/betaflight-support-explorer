@@ -420,7 +420,7 @@
 	</div>
 
 	{#if serial}
-		<Ports {serial} />
+		<Ports {serial} {status} />
 	{/if}
 
 	{#if modes}

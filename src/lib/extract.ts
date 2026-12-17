@@ -193,6 +193,9 @@ export function extractSerial(data: string):
 			blackbox: number
 	  }[]
 	| null {
+	const assignments = extractSerialAssignments(data)
+	if (assignments) return assignments
+
 	const match = data.match(/# serial([\s\S]*?)#/)
 
 	const identifierNames = [
@@ -288,6 +291,97 @@ export function extractSerial(data: string):
 		return formattedSerial
 	}
 	return null
+}
+
+// Since 2026.12, each feature owns its UART instead of using serial function masks.
+function extractSerialAssignments(data: string): ReturnType<typeof extractSerial> {
+	const settings = new Map(
+		Array.from(data.matchAll(/^set (\w+) = ([^\r\n]*)/gm), ([, key, value]) => [key, value.trim()])
+	)
+	if (![...settings.keys()].some((key) => key.endsWith("_uart"))) return null
+
+	type Port = NonNullable<ReturnType<typeof extractSerial>>[number]
+	const ports = new Map<string, Port>()
+	const getPort = (name: string) => {
+		if (name === "NONE") return
+		const identifier =
+			name === "VCP"
+				? "USB VCP"
+				: name
+						.replace(/^SOFT(\d+)$/, "Soft Serial $1")
+						.replace(/^(UART|LPUART|PIOUART)(\d+)$/, "$1 $2")
+		if (!ports.has(identifier)) {
+			ports.set(identifier, {
+				identifier,
+				function: [],
+				msp: 0,
+				gps: 0,
+				telemetry: 0,
+				blackbox: 0
+			})
+		}
+		return ports.get(identifier)!
+	}
+
+	// Retain unassigned UARTs with at least one mapped pin, including RX-only ports.
+	for (const [, index, pin] of data.matchAll(/^resource SERIAL_(?:TX|RX) (\d+) (\w+)/gm)) {
+		if (pin !== "NONE") getPort(`UART${index}`)
+	}
+
+	const add = (
+		key: string,
+		functions: string[],
+		baudField?: "msp" | "gps" | "telemetry" | "blackbox",
+		baudKey?: string
+	) => {
+		const name = settings.get(`${key}_uart`)
+		if (!name) return
+		const port = getPort(name)
+		if (!port) return
+		for (const fn of functions) {
+			if (!port.function.includes(fn)) port.function.push(fn)
+		}
+		if (baudField && baudKey) port[baudField] = Number(settings.get(baudKey) ?? 0)
+	}
+
+	for (let i = 1; i <= 3; i++) {
+		add(`msp_${i}`, ["MSP"], "msp", `msp_${i}_baud`)
+		const telemetryProtocols: Record<string, string> = {
+			FRSKY_HUB: "FrSky Hub",
+			HOTT: "HoTT",
+			LTM: "LTM",
+			SMARTPORT: "SmartPort",
+			MAVLINK: "MAVLink",
+			IBUS: "iBus"
+		}
+		const protocol = telemetryProtocols[settings.get(`telemetry_${i}_protocol`) ?? ""]
+		add(`telemetry_${i}`, protocol ? [protocol] : [], "telemetry", `telemetry_${i}_baud`)
+	}
+	add("rx", ["RX Serial"])
+	add("gps", ["GPS"], "gps", "gps_baud")
+	add("blackbox", ["Blackbox"], "blackbox", "blackbox_baud")
+	add("esc_sensor", ["ESC Sensor"])
+	add("rcdevice", ["RC Device"])
+	add("rangefinder", ["Lidar TF"])
+	add("opticalflow", ["Lidar TF"])
+
+	const vtxFunctions: Record<string, string[]> = {
+		SMARTAUDIO: ["VTX SmartAudio"],
+		TRAMP: ["VTX Tramp"],
+		MSP: ["MSP", "VTX MSP"]
+	}
+	add("vtx", vtxFunctions[settings.get("vtx_type") ?? ""] ?? [])
+	const osdFunctions: Record<string, string[]> = {
+		MSP: ["MSP"],
+		FRSKYOSD: ["FrSky OSD"]
+	}
+	add("osd", osdFunctions[settings.get("osd_displayport_device") ?? ""] ?? [])
+
+	return [...ports.values()].sort((a, b) => {
+		if (a.identifier === "USB VCP") return -1
+		if (b.identifier === "USB VCP") return 1
+		return a.identifier.localeCompare(b.identifier, undefined, { numeric: true })
+	})
 }
 
 export function extractModes(
