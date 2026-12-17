@@ -93,3 +93,66 @@ test("missing serial configuration returns null and NONE creates no port", () =>
 	equal(extractSerial("set craft_name = Test"), null)
 	deepStrictEqual(extractSerial("set rx_uart = NONE\r\nset gps_uart = NONE\r\n"), [])
 })
+
+test("AUTO baud rates use the zero sentinel while numeric rates remain unchanged", () => {
+	const ports = extractSerial(`set msp_1_uart = VCP
+set msp_1_baud = AUTO
+set gps_uart = UART1
+set gps_baud = AUTO
+set telemetry_1_uart = UART2
+set telemetry_1_protocol = SMARTPORT
+set telemetry_1_baud = AUTO
+set blackbox_uart = UART3
+set blackbox_baud = AUTO
+set osd_custom_text_uart = UART4
+set osd_custom_text_baud = AUTO
+set msp_2_uart = UART5
+set msp_2_baud = 115200`)
+	equal(ports?.find((port) => port.identifier === "USB VCP")?.msp, 0)
+	equal(ports?.find((port) => port.identifier === "UART 1")?.gps, 0)
+	equal(ports?.find((port) => port.identifier === "UART 2")?.telemetry, 0)
+	equal(ports?.find((port) => port.identifier === "UART 3")?.blackbox, 0)
+	equal(ports?.find((port) => port.identifier === "UART 4")?.customText, 0)
+	equal(ports?.find((port) => port.identifier === "UART 5")?.msp, 115200)
+})
+
+test("MSP VTX follows the OSD port only when its own port is unassigned", () => {
+	const osd = `set vtx_type = MSP
+set osd_displayport_device = MSP
+set osd_uart = UART2`
+	for (const assignment of ["", "set vtx_uart = NONE"]) {
+		deepStrictEqual(extractSerial(`${osd}\n${assignment}`)?.[0].function, ["MSP", "VTX MSP"])
+	}
+	const ports = extractSerial(`${osd}\nset vtx_uart = UART3`)
+	deepStrictEqual(ports?.find((port) => port.identifier === "UART 2")?.function, ["MSP"])
+	deepStrictEqual(ports?.find((port) => port.identifier === "UART 3")?.function, ["MSP", "VTX MSP"])
+	deepStrictEqual(
+		extractSerial(`set vtx_type = TRAMP
+set vtx_uart = NONE
+set osd_displayport_device = MSP
+set osd_uart = UART2`)?.[0].function,
+		["MSP"]
+	)
+})
+
+test("custom text and gimbal assignments are retained without resource lines", () => {
+	const ports = extractSerial(`set osd_custom_text_uart = UART3
+set osd_custom_text_baud = 57600
+set gimbal_uart = UART4`)
+	deepStrictEqual(
+		ports?.map((port) => [port.identifier, port.function]),
+		[
+			["UART 3", ["OSD Custom Text"]],
+			["UART 4", ["Gimbal"]]
+		]
+	)
+	equal(ports?.[0].customText, 57600)
+})
+
+test("legacy iBus uses the same telemetry name as UART assignments", () => {
+	const ports = extractSerial(`# serial
+serial 1 4096 115200 57600 115200 115200
+# master`)
+	deepStrictEqual(ports?.[0].function, ["iBus"])
+	equal(ports?.[0].telemetry, 115200)
+})

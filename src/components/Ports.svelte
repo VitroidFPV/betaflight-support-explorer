@@ -11,6 +11,7 @@
 					gps: number
 					telemetry: number
 					blackbox: number
+					customText?: number
 			  }[]
 			| []
 	}
@@ -40,6 +41,7 @@
 		if (fn === "MSP") return port.msp
 		if (fn === "GPS") return port.gps
 		if (fn === "Blackbox") return port.blackbox
+		if (fn === "OSD Custom Text") return port.customText ?? 0
 		if (telemetryNames.includes(fn)) return port.telemetry
 		return 0
 	}
@@ -54,7 +56,9 @@
 		"VTX SmartAudio",
 		"VTX Tramp",
 		"FrSky OSD",
-		"VTX MSP"
+		"VTX MSP",
+		"Gimbal",
+		"OSD Custom Text"
 	]
 </script>
 
@@ -227,6 +231,9 @@
 									</div>
 									<div class="col-span-2 md:col-span-1">
 										{#if peripheralNames.some((peripheral) => port.function.includes(peripheral))}
+											{@const peripheralBaud = port.function.includes("OSD Custom Text")
+												? (port.customText ?? 0)
+												: port.telemetry}
 											<div>
 												{Array.isArray(port.function)
 													? port.function.filter((peripheral) =>
@@ -234,7 +241,7 @@
 														)
 													: []}
 												<span class="text-surface-400">
-													{port.telemetry === 0 ? "Auto" : port.telemetry}
+													{peripheralBaud === 0 ? "Auto" : peripheralBaud}
 												</span>
 											</div>
 										{:else}

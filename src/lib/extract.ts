@@ -191,6 +191,7 @@ export function extractSerial(data: string):
 			gps: number
 			telemetry: number
 			blackbox: number
+			customText?: number
 	  }[]
 	| null {
 	const assignments = extractSerialAssignments(data)
@@ -230,7 +231,7 @@ export function extractSerial(data: string):
 		{ name: "MAVLink", value: 1 << 9 },
 		{ name: "ESC Sensor", value: 1 << 10 },
 		{ name: "VTX SmartAudio", value: 1 << 11 },
-		{ name: "Telemetry iBus", value: 1 << 12 },
+		{ name: "iBus", value: 1 << 12 },
 		{ name: "VTX Tramp", value: 1 << 13 },
 		{ name: "RC Device", value: 1 << 14 },
 		{ name: "Lidar TF", value: 1 << 15 },
@@ -331,7 +332,7 @@ function extractSerialAssignments(data: string): ReturnType<typeof extractSerial
 	const add = (
 		key: string,
 		functions: string[],
-		baudField?: "msp" | "gps" | "telemetry" | "blackbox",
+		baudField?: "msp" | "gps" | "telemetry" | "blackbox" | "customText",
 		baudKey?: string
 	) => {
 		const name = settings.get(`${key}_uart`)
@@ -341,7 +342,10 @@ function extractSerialAssignments(data: string): ReturnType<typeof extractSerial
 		for (const fn of functions) {
 			if (!port.function.includes(fn)) port.function.push(fn)
 		}
-		if (baudField && baudKey) port[baudField] = Number(settings.get(baudKey) ?? 0)
+		if (baudField && baudKey) {
+			const baud = settings.get(baudKey)
+			port[baudField] = baud === "AUTO" ? 0 : Number(baud ?? 0)
+		}
 	}
 
 	for (let i = 1; i <= 3; i++) {
@@ -364,11 +368,20 @@ function extractSerialAssignments(data: string): ReturnType<typeof extractSerial
 	add("rcdevice", ["RC Device"])
 	add("rangefinder", ["Lidar TF"])
 	add("opticalflow", ["Lidar TF"])
+	add("gimbal", ["Gimbal"])
+	add("osd_custom_text", ["OSD Custom Text"], "customText", "osd_custom_text_baud")
 
 	const vtxFunctions: Record<string, string[]> = {
 		SMARTAUDIO: ["VTX SmartAudio"],
 		TRAMP: ["VTX Tramp"],
 		MSP: ["MSP", "VTX MSP"]
+	}
+	if (
+		settings.get("vtx_type") === "MSP" &&
+		(!settings.get("vtx_uart") || settings.get("vtx_uart") === "NONE") &&
+		settings.get("osd_displayport_device") === "MSP"
+	) {
+		settings.set("vtx_uart", settings.get("osd_uart") ?? "NONE")
 	}
 	add("vtx", vtxFunctions[settings.get("vtx_type") ?? ""] ?? [])
 	const osdFunctions: Record<string, string[]> = {
